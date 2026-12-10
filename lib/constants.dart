@@ -35,6 +35,21 @@ const List<String> daftarDisposisi = [
   'Sekretaris Daerah',
 ];
 
+/// Pilihan sumber surat pada filter.
+const List<String> daftarSumber = ['Semua', 'Pusat', 'Saya'];
+
+/// Nama singkat instansi untuk kartu dan chip filter yang ruangnya sempit.
+const Map<String, String> namaSingkatInstansi = {
+  'Badan Kepegawaian dan Pengembangan SDM': 'BKPSDM',
+  'Badan Perencanaan Pembangunan Daerah': 'Bappeda',
+  'Dinas Komunikasi dan Informatika': 'Diskominfo',
+  'Dinas Pekerjaan Umum dan Penataan Ruang': 'Dinas PUPR',
+};
+
+/// Mengembalikan nama singkat instansi, atau nama aslinya bila tidak ada
+/// di daftar singkat.
+String singkatInstansi(String nama) => namaSingkatInstansi[nama] ?? nama;
+
 /// Alamat data surat pusat (arsip bersama, hanya bisa dibaca aplikasi).
 const String urlApiSurat =
     'https://raw.githubusercontent.com/JiyadR/esurat-api/refs/heads/main/surat_masuk.json';

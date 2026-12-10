@@ -1,12 +1,21 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import '../constants.dart';
+import '../models/surat_model.dart';
 import '../providers/surat_provider.dart';
+import '../widgets/agenda_header.dart';
+import '../widgets/filter_sheet.dart';
 import '../widgets/state_views.dart';
 import '../widgets/surat_card.dart';
 import 'detail_surat_page.dart';
+import 'profil_page.dart';
 
-/// Halaman utama: daftar surat masuk dari arsip pusat.
+/// Halaman utama eSurat (Tahap 3): kepala agenda, pencarian dengan
+/// jeda ketik (debounce), filter, daftar surat berkelompok per bulan,
+/// dan navigasi bawah Beranda — tombol tambah — Profil.
 class HomePage extends StatefulWidget {
   const HomePage({super.key});
 
@@ -15,6 +24,10 @@ class HomePage extends StatefulWidget {
 }
 
 class _HomePageState extends State<HomePage> {
+  final _kontrolCari = TextEditingController();
+  Timer? _timerCari;
+  int _tabAktif = 0; // 0 Beranda, 1 Profil
+
   @override
   void initState() {
     super.initState();
@@ -25,59 +38,389 @@ class _HomePageState extends State<HomePage> {
   }
 
   @override
+  void dispose() {
+    _timerCari?.cancel();
+    _kontrolCari.dispose();
+    super.dispose();
+  }
+
+  /// Pencarian menunggu 400 milidetik setelah pegawai berhenti
+  /// mengetik, supaya daftar tidak disaring ulang setiap huruf.
+  void _saatMengetik(String kata) {
+    _timerCari?.cancel();
+    _timerCari = Timer(const Duration(milliseconds: 400), () {
+      context.read<SuratProvider>().cari(kata);
+    });
+    setState(() {}); // tampilkan/sembunyikan tombol hapus kata
+  }
+
+  void _hapusKataCari() {
+    _timerCari?.cancel();
+    _kontrolCari.clear();
+    context.read<SuratProvider>().cari('');
+    setState(() {});
+  }
+
+  void _resetSemua() {
+    _timerCari?.cancel();
+    _kontrolCari.clear();
+    context.read<SuratProvider>().resetSemua();
+    setState(() {});
+  }
+
+  @override
   Widget build(BuildContext context) {
     final provider = context.watch<SuratProvider>();
 
-    Widget isi;
-    if (provider.sedangMemuat) {
-      isi = const MemuatView();
-    } else if (provider.pesanError != null) {
-      isi = GagalView(
-        pesan: provider.pesanError!,
-        onCobaLagi: provider.muatSurat,
-      );
-    } else if (provider.daftarSurat.isEmpty) {
-      isi = const KosongView(pesan: 'Tidak ada surat yang cocok.');
-    } else {
-      isi = RefreshIndicator(
-        onRefresh: provider.muatSurat,
-        child: ListView.builder(
-          itemCount: provider.daftarSurat.length,
-          itemBuilder: (context, index) {
-            final surat = provider.daftarSurat[index];
-            return SuratCard(
-              surat: surat,
-              onTap: () {
-                Navigator.push(
-                  context,
-                  MaterialPageRoute(
-                    builder: (_) => DetailSuratPage(surat: surat),
+    return Scaffold(
+      body: SafeArea(
+        child: IndexedStack(
+          index: _tabAktif,
+          children: [
+            _isiBeranda(provider),
+            const ProfilPage(),
+          ],
+        ),
+      ),
+      floatingActionButton: FloatingActionButton(
+        onPressed: () {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text('Formulir Tambah Surat dibuat pada Tahap 4.'),
+            ),
+          );
+        },
+        tooltip: 'Tambah Surat',
+        child: const Icon(Icons.add),
+      ),
+      floatingActionButtonLocation: FloatingActionButtonLocation.centerDocked,
+      bottomNavigationBar: BottomAppBar(
+        notchMargin: 8,
+        child: Row(
+          children: [
+            Expanded(
+              child: _TombolNav(
+                ikon: Icons.home_outlined,
+                ikonAktif: Icons.home,
+                label: 'Beranda',
+                aktif: _tabAktif == 0,
+                onTap: () => setState(() => _tabAktif = 0),
+              ),
+            ),
+            const SizedBox(width: 72), // ruang tombol tambah di tengah
+            Expanded(
+              child: _TombolNav(
+                ikon: Icons.person_outline,
+                ikonAktif: Icons.person,
+                label: 'Profil',
+                aktif: _tabAktif == 1,
+                onTap: () => setState(() => _tabAktif = 1),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _isiBeranda(SuratProvider provider) {
+    return Column(
+      children: [
+        const AgendaHeader(),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 10, 16, 6),
+          child: Row(
+            children: [
+              Expanded(
+                child: TextField(
+                  controller: _kontrolCari,
+                  onChanged: _saatMengetik,
+                  textInputAction: TextInputAction.search,
+                  decoration: InputDecoration(
+                    hintText: 'Cari nomor, kop, pengirim, perihal...',
+                    prefixIcon: const Icon(Icons.search),
+                    suffixIcon: _kontrolCari.text.isEmpty
+                        ? null
+                        : IconButton(
+                            icon: const Icon(Icons.clear),
+                            tooltip: 'Hapus kata cari',
+                            onPressed: _hapusKataCari,
+                          ),
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(999),
+                    ),
+                    enabledBorder: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(999),
+                      borderSide: BorderSide(
+                        color: Theme.of(context).colorScheme.outline,
+                      ),
+                    ),
+                    focusedBorder: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(999),
+                      borderSide: BorderSide(
+                        color: Theme.of(context).colorScheme.primary,
+                        width: 1.5,
+                      ),
+                    ),
                   ),
-                );
-              },
-            );
-          },
+                ),
+              ),
+              const SizedBox(width: 10),
+              Badge(
+                isLabelVisible: provider.jumlahFilterAktif > 0,
+                label: Text('${provider.jumlahFilterAktif}'),
+                child: FilledButton.icon(
+                  onPressed: () => tampilkanFilterSheet(context),
+                  icon: const Icon(Icons.tune, size: 18),
+                  label: const Text('Filter'),
+                  style: FilledButton.styleFrom(
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(999),
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+        if (provider.adaSaringan) _barisChipAktif(provider),
+        Expanded(child: _isiDaftar(provider)),
+      ],
+    );
+  }
+
+  /// Chip saringan yang sedang aktif; bisa dihapus satu per satu.
+  Widget _barisChipAktif(SuratProvider provider) {
+    final chip = <Widget>[];
+    if (provider.kataCari.trim().isNotEmpty) {
+      chip.add(
+        InputChip(
+          label: Text('“${provider.kataCari.trim()}”'),
+          onDeleted: _hapusKataCari,
         ),
       );
     }
+    if (provider.filterSumber != 'Semua') {
+      chip.add(
+        InputChip(
+          label: Text(
+            provider.filterSumber == 'Pusat' ? 'Surat Pusat' : 'Surat Saya',
+          ),
+          onDeleted: () => provider.hapusFilter('sumber'),
+        ),
+      );
+    }
+    if (provider.filterPengirim != null) {
+      chip.add(
+        InputChip(
+          label: Text('Dari ${singkatInstansi(provider.filterPengirim!)}'),
+          onDeleted: () => provider.hapusFilter('pengirim'),
+        ),
+      );
+    }
+    if (provider.filterPenerima != null) {
+      chip.add(
+        InputChip(
+          label: Text('Untuk ${singkatInstansi(provider.filterPenerima!)}'),
+          onDeleted: () => provider.hapusFilter('penerima'),
+        ),
+      );
+    }
+    if (provider.filterKategori != null) {
+      chip.add(
+        InputChip(
+          label: Text(provider.filterKategori!),
+          onDeleted: () => provider.hapusFilter('kategori'),
+        ),
+      );
+    }
+    if (provider.filterStatus != null) {
+      chip.add(
+        InputChip(
+          label: Text(provider.filterStatus!),
+          onDeleted: () => provider.hapusFilter('status'),
+        ),
+      );
+    }
+    if (provider.filterSifat != null) {
+      chip.add(
+        InputChip(
+          label: Text(provider.filterSifat!),
+          onDeleted: () => provider.hapusFilter('sifat'),
+        ),
+      );
+    }
+    chip.add(
+      TextButton(
+        onPressed: _resetSemua,
+        child: const Text('Reset Filter'),
+      ),
+    );
 
-    return Scaffold(
-      appBar: AppBar(title: const Text('eSurat 3003')),
-      body: Column(
+    return SizedBox(
+      height: 48,
+      child: ListView(
+        scrollDirection: Axis.horizontal,
+        padding: const EdgeInsets.symmetric(horizontal: 16),
         children: [
-          Padding(
-            padding: const EdgeInsets.all(16),
-            child: TextField(
-              onChanged: provider.cari,
-              decoration: const InputDecoration(
-                hintText: 'Cari nomor, perihal, pengirim, atau kop surat',
-                prefixIcon: Icon(Icons.search),
-                border: OutlineInputBorder(),
-              ),
+          for (final c in chip)
+            Padding(
+              padding: const EdgeInsets.only(right: 8),
+              child: Center(child: c),
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget _isiDaftar(SuratProvider provider) {
+    if (provider.sedangMemuat) {
+      return const MemuatView();
+    }
+    if (provider.pesanError != null) {
+      return GagalView(
+        pesan: provider.pesanError!,
+        onCobaLagi: provider.muatSurat,
+      );
+    }
+    if (provider.jumlahSemua == 0) {
+      return const KosongView(pesan: 'Belum ada surat masuk.');
+    }
+    if (provider.daftarSurat.isEmpty) {
+      final pesan = provider.kataCari.trim().isNotEmpty
+          ? 'Tidak ada surat yang cocok dengan kata cari itu.'
+          : 'Tidak ada surat yang cocok dengan filter itu.';
+      return KosongView(pesan: pesan, onReset: _resetSemua);
+    }
+
+    final grup = provider.daftarBergrup;
+    // Ratakan grup menjadi daftar baris: kepala grup (GrupSurat),
+    // lalu kartu-kartunya (Surat). ListView.builder tetap dipakai
+    // untuk data utama sesuai syarat W2.
+    final baris = <Object>[];
+    for (final g in grup) {
+      baris.add(g);
+      baris.addAll(g.surat);
+    }
+
+    return RefreshIndicator(
+      onRefresh: provider.muatSurat,
+      child: ListView.builder(
+        padding: const EdgeInsets.only(bottom: 24),
+        itemCount: baris.length,
+        itemBuilder: (context, index) {
+          final item = baris[index];
+          if (item is GrupSurat) {
+            return _KepalaGrup(grup: item);
+          }
+          final surat = item as Surat;
+          return SuratCard(
+            surat: surat,
+            onTap: () {
+              Navigator.push(
+                context,
+                MaterialPageRoute(
+                  builder: (_) => DetailSuratPage(surat: surat),
+                ),
+              );
+            },
+          );
+        },
+      ),
+    );
+  }
+}
+
+/// Kepala grup agenda: angka tanggal besar + label grup + jumlah surat.
+class _KepalaGrup extends StatelessWidget {
+  final GrupSurat grup;
+  const _KepalaGrup({required this.grup});
+
+  @override
+  Widget build(BuildContext context) {
+    final tema = Theme.of(context);
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 18, 16, 2),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.end,
+        children: [
+          Text(
+            '${grup.angkaTanggal}',
+            style: TextStyle(
+              fontSize: 30,
+              height: 1,
+              fontWeight: FontWeight.w800,
+              color: tema.colorScheme.primary,
             ),
           ),
-          Expanded(child: isi),
+          const SizedBox(width: 10),
+          Padding(
+            padding: const EdgeInsets.only(bottom: 2),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  grup.label,
+                  style: const TextStyle(
+                    fontSize: 15,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                Text(
+                  '${grup.surat.length} surat masuk',
+                  style: tema.textTheme.bodySmall,
+                ),
+              ],
+            ),
+          ),
         ],
+      ),
+    );
+  }
+}
+
+/// Satu tombol pada navigasi bawah.
+class _TombolNav extends StatelessWidget {
+  final IconData ikon;
+  final IconData ikonAktif;
+  final String label;
+  final bool aktif;
+  final VoidCallback onTap;
+
+  const _TombolNav({
+    required this.ikon,
+    required this.ikonAktif,
+    required this.label,
+    required this.aktif,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final tema = Theme.of(context);
+    final warna = aktif
+        ? tema.colorScheme.primary
+        : tema.colorScheme.onSurfaceVariant;
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(12),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 6),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(aktif ? ikonAktif : ikon, color: warna),
+            const SizedBox(height: 2),
+            Text(
+              label,
+              style: TextStyle(
+                fontSize: 12,
+                fontWeight: aktif ? FontWeight.w700 : FontWeight.w500,
+                color: warna,
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
