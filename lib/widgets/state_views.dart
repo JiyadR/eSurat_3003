@@ -19,17 +19,41 @@ class MemuatView extends StatelessWidget {
   }
 }
 
-/// Tampilan saat daftar kosong (tidak ada surat / hasil cari kosong).
+/// Tampilan saat daftar kosong.
+///
+/// Pesannya dibedakan menurut penyebabnya (data memang kosong,
+/// hasil pencarian kosong, atau hasil filter kosong). Bila kosongnya
+/// karena saringan, [onReset] menampilkan tombol Reset Filter.
 class KosongView extends StatelessWidget {
   final String pesan;
-  const KosongView({super.key, this.pesan = 'Belum ada surat.'});
+  final VoidCallback? onReset;
+
+  const KosongView({super.key, this.pesan = 'Belum ada surat.', this.onReset});
 
   @override
   Widget build(BuildContext context) {
     return Center(
       child: Padding(
         padding: const EdgeInsets.all(24),
-        child: Text(pesan, textAlign: TextAlign.center),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(
+              Icons.inbox_outlined,
+              size: 48,
+              color: Theme.of(context).colorScheme.onSurfaceVariant,
+            ),
+            const SizedBox(height: 16),
+            Text(pesan, textAlign: TextAlign.center),
+            if (onReset != null) ...[
+              const SizedBox(height: 16),
+              FilledButton(
+                onPressed: onReset,
+                child: const Text('Reset Filter'),
+              ),
+            ],
+          ],
+        ),
       ),
     );
   }
