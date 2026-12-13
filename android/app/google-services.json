@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "208564110861",
+    "project_id": "esurat-3003",
+    "storage_bucket": "esurat-3003.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:208564110861:android:44c3de983f8e239407b744",
+        "android_client_info": {
+          "package_name": "dev.appmob.jiyad.esurat_3003"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyDfYuj4kwebR8dsXtzXl-ZsliHMSemZcqk"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
