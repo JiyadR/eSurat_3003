@@ -1,6 +1,10 @@
+import 'dart:io';
+
 import 'package:esurat_3003/models/surat_model.dart';
 import 'package:esurat_3003/providers/surat_provider.dart';
+import 'package:esurat_3003/services/lampiran_service.dart';
 import 'package:esurat_3003/services/surat_api_service.dart';
+import 'package:esurat_3003/services/surat_database.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:intl/date_symbol_data_local.dart';
 
@@ -58,6 +62,78 @@ class ApiPuraPura extends SuratApiService {
   }
 }
 
+/// Database pura-pura: menyimpan surat lokal di daftar memori,
+/// tanpa SQLite sungguhan.
+class DatabasePuraPura implements SuratDatabase {
+  final List<Surat> isi = [];
+
+  @override
+  Future<List<Surat>> ambilSemua() async => List.of(isi);
+
+  @override
+  Future<void> tambah(Surat surat) async => isi.add(surat);
+
+  @override
+  Future<void> ubah(Surat surat) async {
+    final i = isi.indexWhere((s) => s.id == surat.id);
+    if (i >= 0) isi[i] = surat;
+  }
+
+  @override
+  Future<void> hapus(String id) async =>
+      isi.removeWhere((s) => s.id == id);
+}
+
+/// Pengelola lampiran pura-pura: tidak menyentuh file sungguhan,
+/// hanya mencatat alamat salinan dan penghapusan.
+class LampiranPuraPura implements LampiranService {
+  final List<String> terhapus = [];
+
+  @override
+  Future<String> simpan(File berkas, String idSurat, String ekstensi) async =>
+      'lampiran/$idSurat.$ekstensi';
+
+  @override
+  Future<void> hapus(String alamat) async => terhapus.add(alamat);
+}
+
+/// Membuat provider dengan semua layanan pura-pura.
+SuratProvider buatProvider({
+  DatabasePuraPura? database,
+  LampiranPuraPura? lampiran,
+}) {
+  return SuratProvider(
+    apiService: ApiPuraPura(),
+    database: database ?? DatabasePuraPura(),
+    lampiranService: lampiran ?? LampiranPuraPura(),
+  );
+}
+
+/// Surat lokal contoh untuk tes Tahap 4.
+Surat suratLokalContoh({
+  String id = 'LOC-1',
+  String nomor = '900/001/Disdik/2026',
+  String perihal = 'Surat keterangan kegiatan sekolah',
+}) {
+  return Surat(
+    id: id,
+    nomorSurat: nomor,
+    tanggal: '2026-12-10',
+    pengirim: 'Dinas Pendidikan',
+    penerima: 'Sekretariat Daerah',
+    perihal: perihal,
+    kategori: 'Pemberitahuan',
+    sifat: 'Biasa',
+    status: 'Baru',
+    disposisi: 'Sekretaris Daerah',
+    kopSurat: 'Dinas Pendidikan Provinsi Sumatera Barat',
+    lampiranUrl: '',
+    lampiranTipe: 'gambar',
+    sumber: 'Lokal',
+    lampiranNama: 'foto-surat.jpg',
+  );
+}
+
 void main() {
   // Tes tidak menjalankan main() aplikasi, jadi format tanggal
   // Bahasa Indonesia disiapkan di sini (di aplikasi, ini dilakukan
@@ -67,14 +143,14 @@ void main() {
   });
 
   test('daftar terurut tanggal terbaru dulu', () async {
-    final provider = SuratProvider(apiService: ApiPuraPura());
+    final provider = buatProvider();
     await provider.muatSurat();
     expect(provider.daftarSurat.first.id, 'API-003');
     expect(provider.daftarSurat.last.id, 'API-001');
   });
 
   test('pencarian menemukan surat berdasarkan nomor', () async {
-    final provider = SuratProvider(apiService: ApiPuraPura());
+    final provider = buatProvider();
     await provider.muatSurat();
     provider.cari('100/012');
     expect(provider.daftarSurat.length, 1);
@@ -82,7 +158,7 @@ void main() {
   });
 
   test('angka ringkasan kepala agenda benar', () async {
-    final provider = SuratProvider(apiService: ApiPuraPura());
+    final provider = buatProvider();
     await provider.muatSurat();
     expect(provider.jumlahSemua, 3);
     expect(provider.jumlahBaru, 1);
@@ -91,7 +167,7 @@ void main() {
   });
 
   test('filter status dan sifat bekerja', () async {
-    final provider = SuratProvider(apiService: ApiPuraPura());
+    final provider = buatProvider();
     await provider.muatSurat();
     provider.aturFilter(sumber: 'Semua', status: 'Baru');
     expect(provider.daftarSurat.length, 1);
@@ -103,7 +179,7 @@ void main() {
   });
 
   test('filter pengirim dan kategori bisa digabung', () async {
-    final provider = SuratProvider(apiService: ApiPuraPura());
+    final provider = buatProvider();
     await provider.muatSurat();
     provider.aturFilter(
       sumber: 'Semua',
@@ -117,7 +193,7 @@ void main() {
 
   test('saringan cepat bisa dimatikan lagi dan reset mengembalikan daftar',
       () async {
-    final provider = SuratProvider(apiService: ApiPuraPura());
+    final provider = buatProvider();
     await provider.muatSurat();
     provider.saringCepatBaru();
     expect(provider.daftarSurat.length, 1);
@@ -132,7 +208,7 @@ void main() {
   });
 
   test('daftar terkelompok per bulan, bulan terbaru dulu', () async {
-    final provider = SuratProvider(apiService: ApiPuraPura());
+    final provider = buatProvider();
     await provider.muatSurat();
     final grup = provider.daftarBergrup;
     expect(grup.length, 2);
@@ -140,5 +216,108 @@ void main() {
     expect(grup.first.surat.length, 1);
     expect(grup.last.label, 'Januari 2026');
     expect(grup.last.surat.length, 2);
+  });
+
+  // ---------- Tes Tahap 4: surat lokal ----------
+
+  test('surat lokal baru muncul di daftar dan filter Saya', () async {
+    final database = DatabasePuraPura();
+    final provider = buatProvider(database: database);
+    await provider.muatSurat();
+
+    await provider.tambahSurat(suratLokalContoh(), File('foto.jpg'));
+
+    expect(provider.jumlahSemua, 4);
+    expect(provider.jumlahSaya, 1);
+    expect(provider.jumlahPusat, 3);
+    expect(provider.daftarSurat.first.id, 'LOC-1'); // tanggal terbaru
+    expect(
+      provider.daftarSurat.first.lampiranUrl,
+      'lampiran/LOC-1.jpg',
+    );
+    expect(database.isi.length, 1);
+
+    provider.aturFilter(sumber: 'Saya');
+    expect(provider.daftarSurat.length, 1);
+    expect(provider.daftarSurat.first.sumber, 'Lokal');
+  });
+
+  test('nomor surat duplikat ditolak, pusat maupun lokal', () async {
+    final provider = buatProvider();
+    await provider.muatSurat();
+
+    // Sama dengan nomor surat pusat API-003.
+    expect(
+      () => provider.tambahSurat(
+        suratLokalContoh(nomor: '027/388/Diskominfo/2026'),
+        File('foto.jpg'),
+      ),
+      throwsA(isA<FormatException>()),
+    );
+
+    await provider.tambahSurat(suratLokalContoh(), File('foto.jpg'));
+    // Sama dengan nomor surat lokal yang baru ditambah.
+    expect(
+      () => provider.tambahSurat(
+        suratLokalContoh(id: 'LOC-2'),
+        File('foto.jpg'),
+      ),
+      throwsA(isA<FormatException>()),
+    );
+    expect(provider.jumlahSaya, 1);
+  });
+
+  test('hapus surat lokal lalu urungkan mengembalikan', () async {
+    final database = DatabasePuraPura();
+    final lampiran = LampiranPuraPura();
+    final provider = buatProvider(database: database, lampiran: lampiran);
+    await provider.muatSurat();
+    await provider.tambahSurat(suratLokalContoh(), File('foto.jpg'));
+
+    await provider.hapusSuratLokal(provider.suratById('LOC-1')!);
+    expect(provider.jumlahSaya, 0);
+    expect(database.isi.length, 0);
+    // File lampiran belum dihapus selama masih bisa diurungkan.
+    expect(lampiran.terhapus, isEmpty);
+
+    await provider.urungkanHapus();
+    expect(provider.jumlahSaya, 1);
+    expect(database.isi.length, 1);
+    expect(lampiran.terhapus, isEmpty);
+
+    // Hapus lagi, lalu masa urungkan lewat: file ikut dihapus.
+    await provider.hapusSuratLokal(provider.suratById('LOC-1')!);
+    await provider.bersihkanLampiranHapus();
+    expect(lampiran.terhapus, ['lampiran/LOC-1.jpg']);
+  });
+
+  test('edit surat lokal mengubah data, nomor sendiri tidak duplikat',
+      () async {
+    final provider = buatProvider();
+    await provider.muatSurat();
+    await provider.tambahSurat(suratLokalContoh(), File('foto.jpg'));
+
+    final hasil = suratLokalContoh(
+      perihal: 'Surat keterangan kegiatan sekolah yang diperbarui',
+    ).copyWith(lampiranUrl: 'lampiran/LOC-1.jpg');
+    await provider.ubahSurat(hasil);
+
+    expect(
+      provider.suratById('LOC-1')!.perihal,
+      'Surat keterangan kegiatan sekolah yang diperbarui',
+    );
+    expect(provider.jumlahSaya, 1);
+  });
+
+  test('ubah status surat lokal tersimpan', () async {
+    final database = DatabasePuraPura();
+    final provider = buatProvider(database: database);
+    await provider.muatSurat();
+    await provider.tambahSurat(suratLokalContoh(), File('foto.jpg'));
+
+    await provider.ubahStatusSuratLokal('LOC-1', 'Diproses');
+    expect(provider.suratById('LOC-1')!.status, 'Diproses');
+    expect(database.isi.first.status, 'Diproses');
+    expect(provider.jumlahMenunggu, 2); // 1 pusat + 1 lokal
   });
 }
