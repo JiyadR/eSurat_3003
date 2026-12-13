@@ -2,15 +2,33 @@ import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 
+import '../providers/auth_provider.dart';
 import '../providers/surat_provider.dart';
 import '../theme/app_theme.dart';
+
+/// Mengubah jarak scroll daftar menjadi kemajuan menyusut kepala agenda.
+///
+/// Nilai 0 berarti kepala agenda tampil penuh. Nilai 1 berarti kepala
+/// agenda sudah ciut sepenuhnya dan daftar surat mendapat ruang penuh.
+double kemajuanCiutKepalaAgenda(double jarakScroll) {
+  const jarakUntukCiutPenuh = 180.0;
+  if (jarakScroll <= 0) return 0;
+  if (jarakScroll >= jarakUntukCiutPenuh) return 1;
+  return jarakScroll / jarakUntukCiutPenuh;
+}
 
 /// Kepala agenda di atas daftar surat (desain final):
 /// logo kecil + tanggal dan sapaan, lonceng, strip kalender seminggu,
 /// lalu tiga angka ringkasan yang bisa diketuk sebagai saringan cepat
 /// (Surat baru, Segera, Menunggu disposisi).
+///
+/// Saat daftar surat di-scroll, [kemajuanCiut] bergerak dari 0 ke 1.
+/// Kepala agenda memudar dan tingginya menyusut, sedangkan pencarian
+/// dan tombol Filter di bawahnya tetap terlihat.
 class AgendaHeader extends StatelessWidget {
-  const AgendaHeader({super.key});
+  const AgendaHeader({super.key, this.kemajuanCiut = 0});
+
+  final double kemajuanCiut;
 
   String get _sapaan {
     final jam = DateTime.now().hour;
@@ -27,10 +45,25 @@ class AgendaHeader extends StatelessWidget {
     final hariIni = DateTime.now();
     final tanggalTampil =
         DateFormat('EEEE, d MMMM yyyy', 'id_ID').format(hariIni);
+    final akunProvider = context.watch<AkunProvider>();
+    final namaLengkap = akunProvider.namaAkun?.trim() ?? '';
+    final sapaanTampil = namaLengkap.isEmpty
+        ? _sapaan
+        : '$_sapaan, $namaLengkap';
 
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
-      child: Column(
+    final ciut = kemajuanCiut.clamp(0.0, 1.0).toDouble();
+
+    return ClipRect(
+      child: Align(
+        alignment: Alignment.topCenter,
+        heightFactor: 1 - ciut,
+        child: Opacity(
+          opacity: 1 - ciut,
+          child: IgnorePointer(
+            ignoring: ciut > 0.5,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
+              child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
@@ -54,7 +87,7 @@ class AgendaHeader extends StatelessWidget {
                     Text(tanggalTampil, style: tema.textTheme.bodySmall),
                     const SizedBox(height: 2),
                     Text(
-                      '$_sapaan, Jiyad',
+                      sapaanTampil,
                       style: tema.textTheme.headlineMedium,
                     ),
                   ],
@@ -131,7 +164,11 @@ class AgendaHeader extends StatelessWidget {
               ),
             ],
           ),
-        ],
+              ],
+              ),
+            ),
+          ),
+        ),
       ),
     );
   }

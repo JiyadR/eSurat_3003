@@ -26,12 +26,15 @@ class HomePage extends StatefulWidget {
 
 class _HomePageState extends State<HomePage> {
   final _kontrolCari = TextEditingController();
+  final _kontrolDaftar = ScrollController();
   Timer? _timerCari;
   int _tabAktif = 0; // 0 Beranda, 1 Profil
+  double _kemajuanCiutKepala = 0;
 
   @override
   void initState() {
     super.initState();
+    _kontrolDaftar.addListener(_saatDaftarDiScroll);
     // Ambil data begitu halaman pertama kali tampil.
     WidgetsBinding.instance.addPostFrameCallback((_) {
       context.read<SuratProvider>().muatSurat();
@@ -42,7 +45,25 @@ class _HomePageState extends State<HomePage> {
   void dispose() {
     _timerCari?.cancel();
     _kontrolCari.dispose();
+    _kontrolDaftar
+      ..removeListener(_saatDaftarDiScroll)
+      ..dispose();
     super.dispose();
+  }
+
+  /// Kepala agenda menyusut mengikuti scroll daftar surat.
+  ///
+  /// Pencarian dan tombol Filter tetap tinggal di atas daftar, jadi
+  /// pengguna tetap bisa mencari tanpa kembali ke posisi paling atas.
+  void _saatDaftarDiScroll() {
+    if (!_kontrolDaftar.hasClients) return;
+
+    final kemajuanBaru = kemajuanCiutKepalaAgenda(
+      _kontrolDaftar.offset,
+    );
+    if ((kemajuanBaru - _kemajuanCiutKepala).abs() < 0.01) return;
+
+    setState(() => _kemajuanCiutKepala = kemajuanBaru);
   }
 
   /// Pencarian menunggu 400 milidetik setelah pegawai berhenti
@@ -154,7 +175,7 @@ class _HomePageState extends State<HomePage> {
   Widget _isiBeranda(SuratProvider provider) {
     return Column(
       children: [
-        const AgendaHeader(),
+        AgendaHeader(kemajuanCiut: _kemajuanCiutKepala),
         Padding(
           padding: const EdgeInsets.fromLTRB(16, 10, 16, 6),
           child: Row(
@@ -334,6 +355,7 @@ class _HomePageState extends State<HomePage> {
     return RefreshIndicator(
       onRefresh: provider.muatSurat,
       child: ListView.builder(
+        controller: _kontrolDaftar,
         padding: const EdgeInsets.only(bottom: 24),
         itemCount: baris.length,
         itemBuilder: (context, index) {
