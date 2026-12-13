@@ -4,7 +4,9 @@ import 'package:provider/provider.dart';
 
 import 'pages/home_page.dart';
 import 'providers/surat_provider.dart';
+import 'services/lampiran_service.dart';
 import 'services/surat_api_service.dart';
+import 'services/surat_database.dart';
 import 'theme/app_theme.dart';
 
 Future<void> main() async {
@@ -20,7 +22,11 @@ class ESuratApp extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return ChangeNotifierProvider(
-      create: (_) => SuratProvider(apiService: SuratApiService()),
+      create: (_) => SuratProvider(
+        apiService: SuratApiService(),
+        database: SqfliteSuratDatabase(),
+        lampiranService: LampiranServiceHp(),
+      ),
       child: MaterialApp(
         title: 'eSurat 3003',
         debugShowCheckedModeBanner: false,

@@ -12,6 +12,7 @@ import '../widgets/state_views.dart';
 import '../widgets/surat_card.dart';
 import 'detail_surat_page.dart';
 import 'profil_page.dart';
+import 'tambah_surat_page.dart';
 
 /// Halaman utama eSurat (Tahap 3): kepala agenda, pencarian dengan
 /// jeda ketik (debounce), filter, daftar surat berkelompok per bulan,
@@ -68,6 +69,39 @@ class _HomePageState extends State<HomePage> {
     setState(() {});
   }
 
+  Future<void> _bukaTambahSurat() async {
+    final tersimpan = await Navigator.push<bool>(
+      context,
+      MaterialPageRoute(builder: (_) => const TambahSuratPage()),
+    );
+    if (!mounted || tersimpan != true) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text('Surat tersimpan di HP ini.')),
+    );
+  }
+
+  /// Menghapus surat lokal dari geseran kartu, dengan kesempatan
+  /// urungkan. File lampiran baru dihapus setelah pemberitahuan
+  /// tertutup tanpa menekan Urungkan.
+  void _hapusSuratLokal(Surat surat) {
+    final provider = context.read<SuratProvider>();
+    provider.hapusSuratLokal(surat);
+    final pemberitahuan = ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: const Text('Surat dihapus.'),
+        action: SnackBarAction(
+          label: 'Urungkan',
+          onPressed: provider.urungkanHapus,
+        ),
+      ),
+    );
+    pemberitahuan.closed.then((alasan) {
+      if (alasan != SnackBarClosedReason.action) {
+        provider.bersihkanLampiranHapus();
+      }
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
     final provider = context.watch<SuratProvider>();
@@ -83,13 +117,7 @@ class _HomePageState extends State<HomePage> {
         ),
       ),
       floatingActionButton: FloatingActionButton(
-        onPressed: () {
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(
-              content: Text('Formulir Tambah Surat dibuat pada Tahap 4.'),
-            ),
-          );
-        },
+        onPressed: _bukaTambahSurat,
         tooltip: 'Tambah Surat',
         child: const Icon(Icons.add),
       ),
@@ -277,7 +305,7 @@ class _HomePageState extends State<HomePage> {
     if (provider.sedangMemuat) {
       return const MemuatView();
     }
-    if (provider.pesanError != null) {
+    if (provider.pesanError != null && provider.jumlahSemua == 0) {
       return GagalView(
         pesan: provider.pesanError!,
         onCobaLagi: provider.muatSurat,
@@ -314,7 +342,7 @@ class _HomePageState extends State<HomePage> {
             return _KepalaGrup(grup: item);
           }
           final surat = item as Surat;
-          return SuratCard(
+          final kartu = SuratCard(
             surat: surat,
             onTap: () {
               Navigator.push(
@@ -324,6 +352,25 @@ class _HomePageState extends State<HomePage> {
                 ),
               );
             },
+          );
+          // Hanya surat lokal yang bisa digeser untuk dihapus.
+          // Surat pusat adalah arsip bersama, tidak bisa dihapus.
+          if (!surat.lokal) return kartu;
+          return Dismissible(
+            key: ValueKey(surat.id),
+            direction: DismissDirection.endToStart,
+            background: Container(
+              alignment: Alignment.centerRight,
+              margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+              padding: const EdgeInsets.only(right: 20),
+              decoration: BoxDecoration(
+                color: Theme.of(context).colorScheme.error,
+                borderRadius: BorderRadius.circular(16),
+              ),
+              child: const Icon(Icons.delete_outline, color: Colors.white),
+            ),
+            onDismissed: (_) => _hapusSuratLokal(surat),
+            child: kartu,
           );
         },
       ),

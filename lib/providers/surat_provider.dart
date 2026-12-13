@@ -1,8 +1,12 @@
+import 'dart:io';
+
 import 'package:flutter/foundation.dart';
 import 'package:intl/intl.dart';
 
 import '../models/surat_model.dart';
+import '../services/lampiran_service.dart';
 import '../services/surat_api_service.dart';
+import '../services/surat_database.dart';
 
 /// Satu kelompok surat dalam satu bulan, untuk kepala grup agenda.
 class GrupSurat {
@@ -23,19 +27,40 @@ class GrupSurat {
 
 /// Mengatur daftar surat yang tampil di layar.
 ///
-/// Layanan API diberikan lewat constructor (bukan dibuat di dalam),
-/// supaya saat pengujian bisa diganti data pura-pura tanpa internet.
+/// Layanan API, database lokal, dan pengelola lampiran diberikan
+/// lewat constructor (bukan dibuat di dalam), supaya saat pengujian
+/// bisa diganti data pura-pura tanpa internet dan tanpa SQLite.
 ///
 /// Tahap 3 menambah: filter enam kelompok (sumber, pengirim, penerima,
 /// kategori, status, sifat), angka ringkasan kepala agenda, dan
 /// pengelompokan daftar per bulan.
+///
+/// Tahap 4 menambah: surat lokal dari SQLite digabung dengan surat
+/// pusat, tambah/edit/hapus surat lokal (dengan urungkan), ubah
+/// status surat lokal, dan penolakan nomor surat yang duplikat.
 class SuratProvider extends ChangeNotifier {
   final SuratApiService _apiService;
+  final SuratDatabase _database;
+  final LampiranService _lampiranService;
 
-  SuratProvider({required SuratApiService apiService})
-      : _apiService = apiService;
+  SuratProvider({
+    required SuratApiService apiService,
+    required SuratDatabase database,
+    required LampiranService lampiranService,
+  })  : _apiService = apiService,
+        _database = database,
+        _lampiranService = lampiranService;
 
-  List<Surat> _semuaSurat = [];
+  List<Surat> _suratPusat = [];
+  List<Surat> _suratLokal = [];
+
+  /// Semua surat: arsip pusat digabung surat buatan sendiri.
+  List<Surat> get _semuaSurat => [..._suratPusat, ..._suratLokal];
+
+  /// Surat lokal yang baru dihapus, disimpan sementara supaya bisa
+  /// diurungkan. File lampirannya baru benar-benar dihapus setelah
+  /// masa urungkan lewat (lihat [bersihkanLampiranHapus]).
+  Surat? _terakhirDihapus;
   bool _sedangMemuat = false;
   String? _pesanError;
   String _kataCari = '';
@@ -78,6 +103,8 @@ class SuratProvider extends ChangeNotifier {
   // (bukan dari hasil saringan), supaya angkanya tidak berubah-ubah
   // saat pegawai sedang menyaring.
   int get jumlahSemua => _semuaSurat.length;
+  int get jumlahPusat => _suratPusat.length;
+  int get jumlahSaya => _suratLokal.length;
   int get jumlahBaru => _semuaSurat.where((s) => s.status == 'Baru').length;
   int get jumlahSegera =>
       _semuaSurat.where((s) => s.sifat == 'Segera').length;
@@ -109,6 +136,8 @@ class SuratProvider extends ChangeNotifier {
       return s.nomorSurat.toLowerCase().contains(kata) ||
           s.perihal.toLowerCase().contains(kata) ||
           s.pengirim.toLowerCase().contains(kata) ||
+          s.penerima.toLowerCase().contains(kata) ||
+          s.kategori.toLowerCase().contains(kata) ||
           s.kopSurat.toLowerCase().contains(kata);
     }).toList();
     hasil.sort((a, b) => b.tanggalDate.compareTo(a.tanggalDate));
@@ -141,19 +170,149 @@ class SuratProvider extends ChangeNotifier {
     return grup;
   }
 
+  /// Mengambil surat lokal dari SQLite lalu surat pusat dari internet.
+  ///
+  /// Surat lokal dimuat lebih dulu dan tetap tampil walaupun internet
+  /// mati: pesan gagal hanya menjadi keadaan gagal penuh bila tidak
+  /// ada surat apa pun yang bisa ditampilkan.
   Future<void> muatSurat() async {
     _sedangMemuat = true;
     _pesanError = null;
     notifyListeners();
     try {
-      _semuaSurat = await _apiService.ambilSuratPusat();
+      _suratLokal = await _database.ambilSemua();
+    } catch (e) {
+      _suratLokal = [];
+    }
+    try {
+      _suratPusat = await _apiService.ambilSuratPusat();
     } catch (e) {
       _pesanError =
-          'Data surat gagal dimuat. Periksa koneksi internet, lalu coba lagi.';
+          'Data surat pusat gagal dimuat. Periksa koneksi internet, lalu coba lagi.';
     } finally {
       _sedangMemuat = false;
       notifyListeners();
     }
+  }
+
+  /// Mencari satu surat berdasarkan id (dipakai halaman Detail supaya
+  /// isinya selalu mengikuti data terbaru, misalnya setelah status
+  /// diubah). Mengembalikan null bila tidak ditemukan.
+  Surat? suratById(String id) {
+    for (final s in _semuaSurat) {
+      if (s.id == id) return s;
+    }
+    return null;
+  }
+
+  /// True bila nomor surat sudah dipakai surat lain (pusat atau lokal).
+  /// [kecualiId] dipakai saat mengedit: nomor surat itu sendiri tidak
+  /// dihitung duplikat.
+  bool nomorSudahDipakai(String nomor, {String? kecualiId}) {
+    final dicari = nomor.trim().toLowerCase();
+    return _semuaSurat.any(
+      (s) => s.id != kecualiId && s.nomorSurat.trim().toLowerCase() == dicari,
+    );
+  }
+
+  /// Menambah surat lokal baru. [berkasLampiran] adalah file pilihan
+  /// pegawai (foto/gambar/PDF); file itu disalin ke folder tetap
+  /// aplikasi dan alamat salinannya yang disimpan.
+  ///
+  /// Melempar [FormatException] berbahasa Indonesia bila nomor surat
+  /// duplikat, supaya formulir bisa menampilkan pesannya.
+  Future<void> tambahSurat(Surat surat, File berkasLampiran) async {
+    if (nomorSudahDipakai(surat.nomorSurat)) {
+      throw const FormatException(
+          'Nomor surat ini sudah dipakai. Periksa lagi nomornya.');
+    }
+    final ekstensi = surat.lampiranTipe == 'pdf'
+        ? 'pdf'
+        : _ekstensiGambar(berkasLampiran.path);
+    final alamat = await _lampiranService.simpan(
+      berkasLampiran,
+      surat.id,
+      ekstensi,
+    );
+    final tersimpan = surat.copyWith(lampiranUrl: alamat);
+    await _database.tambah(tersimpan);
+    _suratLokal = [tersimpan, ..._suratLokal];
+    notifyListeners();
+  }
+
+  /// Mengubah surat lokal. Bila [berkasBaru] diisi, lampiran diganti
+  /// dan file lama dihapus; bila kosong, lampiran lama tetap dipakai.
+  Future<void> ubahSurat(Surat surat, {File? berkasBaru}) async {
+    if (nomorSudahDipakai(surat.nomorSurat, kecualiId: surat.id)) {
+      throw const FormatException(
+          'Nomor surat ini sudah dipakai. Periksa lagi nomornya.');
+    }
+    var hasil = surat;
+    if (berkasBaru != null) {
+      final ekstensi = surat.lampiranTipe == 'pdf'
+          ? 'pdf'
+          : _ekstensiGambar(berkasBaru.path);
+      final alamatBaru =
+          await _lampiranService.simpan(berkasBaru, surat.id, ekstensi);
+      final alamatLama = suratById(surat.id)?.lampiranUrl ?? '';
+      hasil = surat.copyWith(lampiranUrl: alamatBaru);
+      if (alamatLama.isNotEmpty && alamatLama != alamatBaru) {
+        await _lampiranService.hapus(alamatLama);
+      }
+    }
+    await _database.ubah(hasil);
+    _suratLokal = [
+      for (final s in _suratLokal) s.id == hasil.id ? hasil : s,
+    ];
+    notifyListeners();
+  }
+
+  /// Menghapus surat lokal (dari geseran kartu di Home). Suratnya
+  /// hilang dari daftar dan database, tetapi file lampirannya baru
+  /// dihapus setelah masa urungkan lewat.
+  Future<void> hapusSuratLokal(Surat surat) async {
+    await _database.hapus(surat.id);
+    _suratLokal = _suratLokal.where((s) => s.id != surat.id).toList();
+    _terakhirDihapus = surat;
+    notifyListeners();
+  }
+
+  /// Mengembalikan surat lokal yang baru dihapus (tombol Urungkan).
+  Future<void> urungkanHapus() async {
+    final surat = _terakhirDihapus;
+    if (surat == null) return;
+    await _database.tambah(surat);
+    _suratLokal = [surat, ..._suratLokal];
+    _terakhirDihapus = null;
+    notifyListeners();
+  }
+
+  /// Menghapus file lampiran surat yang penghapusannya sudah tidak
+  /// bisa diurungkan lagi. Dipanggil Home saat pemberitahuan
+  /// "Surat dihapus" tertutup tanpa menekan Urungkan.
+  Future<void> bersihkanLampiranHapus() async {
+    final surat = _terakhirDihapus;
+    if (surat == null) return;
+    _terakhirDihapus = null;
+    await _lampiranService.hapus(surat.lampiranUrl);
+  }
+
+  /// Mengubah status surat lokal: Baru → Diproses → Selesai.
+  /// Surat pusat tidak bisa diubah statusnya dari aplikasi.
+  Future<void> ubahStatusSuratLokal(String id, String statusBaru) async {
+    final surat = suratById(id);
+    if (surat == null || !surat.lokal) return;
+    final hasil = surat.copyWith(status: statusBaru);
+    await _database.ubah(hasil);
+    _suratLokal = [
+      for (final s in _suratLokal) s.id == id ? hasil : s,
+    ];
+    notifyListeners();
+  }
+
+  /// Ekstensi gambar dari alamat file: 'png' tetap png, selain itu jpg.
+  String _ekstensiGambar(String alamat) {
+    return alamat.toLowerCase().endsWith('.png') ? 'png' : 'jpg';
   }
 
   void cari(String kata) {
