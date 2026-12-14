@@ -29,7 +29,10 @@ class _HomePageState extends State<HomePage> {
   final _kontrolDaftar = ScrollController();
   Timer? _timerCari;
   int _tabAktif = 0; // 0 Beranda, 1 Profil
-  double _kemajuanCiutKepala = 0;
+  // Nilai ciut kepala agenda dipisah dari setState halaman. Saat daftar
+  // di-scroll, hanya kepala agenda yang digambar ulang; search bar dan
+  // daftar surat tidak ikut dibangun ulang setiap gerakan scroll.
+  final _kemajuanCiutKepala = ValueNotifier<double>(0);
 
   @override
   void initState() {
@@ -48,6 +51,7 @@ class _HomePageState extends State<HomePage> {
     _kontrolDaftar
       ..removeListener(_saatDaftarDiScroll)
       ..dispose();
+    _kemajuanCiutKepala.dispose();
     super.dispose();
   }
 
@@ -61,9 +65,9 @@ class _HomePageState extends State<HomePage> {
     final kemajuanBaru = kemajuanCiutKepalaAgenda(
       _kontrolDaftar.offset,
     );
-    if ((kemajuanBaru - _kemajuanCiutKepala).abs() < 0.01) return;
+    if ((kemajuanBaru - _kemajuanCiutKepala.value).abs() < 0.005) return;
 
-    setState(() => _kemajuanCiutKepala = kemajuanBaru);
+    _kemajuanCiutKepala.value = kemajuanBaru;
   }
 
   /// Pencarian menunggu 400 milidetik setelah pegawai berhenti
@@ -175,7 +179,14 @@ class _HomePageState extends State<HomePage> {
   Widget _isiBeranda(SuratProvider provider) {
     return Column(
       children: [
-        AgendaHeader(kemajuanCiut: _kemajuanCiutKepala),
+        ValueListenableBuilder<double>(
+          valueListenable: _kemajuanCiutKepala,
+          builder: (context, kemajuanCiut, child) {
+            return RepaintBoundary(
+              child: AgendaHeader(kemajuanCiut: kemajuanCiut),
+            );
+          },
+        ),
         Padding(
           padding: const EdgeInsets.fromLTRB(16, 10, 16, 6),
           child: Row(
