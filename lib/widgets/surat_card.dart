@@ -11,14 +11,14 @@ import '../theme/app_theme.dart';
 /// di kanan atas, nomor surat huruf mono, dan badge sifat.
 ///
 /// Ketuk kartu untuk membuka detail.
-class SuratCard extends StatelessWidget {
+/// Avatar inisial instansi pengirim. Dipakai kartu daftar dan kepala
+/// Detail supaya animasi Hero memindahkan gambar yang sama persis.
+class AvatarSurat extends StatelessWidget {
   final Surat surat;
-  final VoidCallback onTap;
+  final double radius;
 
-  const SuratCard({super.key, required this.surat, required this.onTap});
+  const AvatarSurat({super.key, required this.surat, this.radius = 22});
 
-  /// Inisial instansi pengirim, contoh "Dinas Kesehatan" -> "DK",
-  /// "Sekretariat Daerah" -> "SD". Kata sambung dilewati.
   String get _inisial {
     final kata = surat.pengirim
         .split(' ')
@@ -29,9 +29,6 @@ class SuratCard extends StatelessWidget {
     return (kata[0].substring(0, 1) + kata[1].substring(0, 1)).toUpperCase();
   }
 
-  /// Warna avatar: khas per instansi bila dikenal, selain itu dipilih
-  /// tetap dari nama pengirim supaya instansi yang sama selalu
-  /// berwarna sama.
   Color get _warnaAvatar {
     for (final entri in kAvatarColors.entries) {
       if (surat.pengirim.contains(entri.key)) return entri.value;
@@ -52,6 +49,29 @@ class SuratCard extends StatelessWidget {
     }
     return palet[hash % palet.length];
   }
+
+  @override
+  Widget build(BuildContext context) {
+    return CircleAvatar(
+      radius: radius,
+      backgroundColor: _warnaAvatar,
+      child: Text(
+        _inisial,
+        style: TextStyle(
+          color: Colors.white,
+          fontSize: radius * 0.64,
+          fontWeight: FontWeight.w700,
+        ),
+      ),
+    );
+  }
+}
+
+class SuratCard extends StatelessWidget {
+  final Surat surat;
+  final VoidCallback onTap;
+
+  const SuratCard({super.key, required this.surat, required this.onTap});
 
   Color get _warnaPrioritas {
     switch (surat.sifat) {
@@ -170,17 +190,9 @@ class SuratCard extends StatelessWidget {
                             Row(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
-                                CircleAvatar(
-                                  radius: 22,
-                                  backgroundColor: _warnaAvatar,
-                                  child: Text(
-                                    _inisial,
-                                    style: const TextStyle(
-                                      color: Colors.white,
-                                      fontSize: 14,
-                                      fontWeight: FontWeight.w700,
-                                    ),
-                                  ),
+                                Hero(
+                                  tag: 'avatar-surat-${surat.id}',
+                                  child: AvatarSurat(surat: surat),
                                 ),
                                 const SizedBox(width: 12),
                                 Expanded(
