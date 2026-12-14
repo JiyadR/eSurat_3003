@@ -8,6 +8,7 @@ import 'pages/home_page.dart';
 import 'pages/login_page.dart';
 import 'providers/auth_provider.dart';
 import 'providers/surat_provider.dart';
+import 'providers/tema_provider.dart';
 import 'services/auth_service.dart';
 import 'services/lampiran_service.dart';
 import 'services/surat_api_service.dart';
@@ -42,6 +43,7 @@ class ESuratApp extends StatelessWidget {
         ChangeNotifierProvider(
           create: (_) => AkunProvider(authService: authService),
         ),
+        ChangeNotifierProvider(create: (_) => TemaProvider()),
         ChangeNotifierProvider(
           create: (_) => SuratProvider(
             apiService: SuratApiService(),
@@ -52,14 +54,19 @@ class ESuratApp extends StatelessWidget {
           ),
         ),
       ],
-      child: MaterialApp(
-        title: 'eSurat 3003',
-        debugShowCheckedModeBanner: false,
-        theme: esuratLightTheme(),
-        darkTheme: esuratDarkTheme(),
+      child: Builder(
+        builder: (context) {
+          final temaProvider = context.watch<TemaProvider>();
+          return MaterialApp(
+            title: 'eSurat 3003',
+            debugShowCheckedModeBanner: false,
+            theme: esuratLightTheme(),
+            darkTheme: esuratDarkTheme(),
+            themeMode:
+                temaProvider.modeGelap ? ThemeMode.dark : ThemeMode.light,
         // Footer identitas dipasang di sini agar tampil di semua halaman,
         // termasuk halaman yang dibuka dengan Navigator.push.
-        builder: (context, child) {
+            builder: (context, child) {
           return Column(
             children: [
               Expanded(child: child ?? const SizedBox.shrink()),
@@ -67,7 +74,9 @@ class ESuratApp extends StatelessWidget {
             ],
           );
         },
-        home: const PenjagaLogin(),
+            home: const PenjagaLogin(),
+          );
+        },
       ),
     );
   }

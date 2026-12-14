@@ -3,6 +3,7 @@ import 'package:provider/provider.dart';
 
 import '../providers/auth_provider.dart';
 import '../providers/surat_provider.dart';
+import '../providers/tema_provider.dart';
 import '../services/auth_service.dart';
 import '../theme/app_theme.dart';
 
@@ -10,7 +11,7 @@ import '../theme/app_theme.dart';
 ///
 /// Nama dan email pada kartu utama mengikuti akun Firebase. Identitas
 /// mahasiswa pembuat aplikasi tampil sebagai footer global aplikasi.
-/// Statistik lengkap dan sakelar mode gelap dibuat pada Tahap 7.
+/// Statistik surat dan sakelar mode gelap ada di halaman ini.
 class ProfilPage extends StatefulWidget {
   const ProfilPage({super.key});
 
@@ -110,6 +111,7 @@ class _ProfilPageState extends State<ProfilPage> {
     final tema = Theme.of(context);
     final provider = context.watch<SuratProvider>();
     final authProvider = context.watch<AkunProvider>();
+    final temaProvider = context.watch<TemaProvider>();
     final emailLogin = authProvider.emailAkun ?? '-';
     final namaLogin = namaTampilPengguna(
       nama: authProvider.namaAkun,
@@ -260,24 +262,40 @@ class _ProfilPageState extends State<ProfilPage> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text('Data surat', style: tema.textTheme.titleMedium),
+                Text('Statistik surat', style: tema.textTheme.titleMedium),
                 const SizedBox(height: 12),
-                _barisInfo('Surat termuat', '${provider.jumlahSemua} surat'),
-                _barisInfo('Surat baru', '${provider.jumlahBaru} surat'),
+                _barisInfo('Total surat', '${provider.jumlahSemua} surat'),
+                _barisInfo('Arsip pusat', '${provider.jumlahPusat} surat'),
                 _barisInfo(
-                  'Menunggu disposisi',
-                  '${provider.jumlahMenunggu} surat',
+                  'Surat saya',
+                  '${provider.jumlahSaya} surat',
                 ),
-                _barisInfo('Sumber data', 'Arsip pusat (API)'),
+                const Divider(height: 24),
+                _barisInfo('Baru', '${provider.jumlahBaru} surat'),
+                _barisInfo('Diproses', '${provider.jumlahMenunggu} surat'),
+                _barisInfo('Selesai', '${provider.jumlahSelesai} surat'),
+                _barisInfo('Sifat Segera', '${provider.jumlahSegera} surat'),
               ],
             ),
           ),
         ),
-        const SizedBox(height: 12),
-        Text(
-          'Statistik lengkap dan sakelar mode gelap dibuat pada Tahap 7.',
-          textAlign: TextAlign.center,
-          style: tema.textTheme.bodySmall,
+        const SizedBox(height: 16),
+        Card(
+          margin: EdgeInsets.zero,
+          child: SwitchListTile(
+            contentPadding: const EdgeInsets.symmetric(horizontal: 16),
+            secondary: Icon(
+              temaProvider.modeGelap
+                  ? Icons.dark_mode_outlined
+                  : Icons.light_mode_outlined,
+            ),
+            title: const Text('Mode gelap'),
+            subtitle: const Text('Pilihan tersimpan di HP ini'),
+            value: temaProvider.modeGelap,
+            onChanged: (aktif) {
+              context.read<TemaProvider>().ubahModeGelap(aktif);
+            },
+          ),
         ),
       ],
     );

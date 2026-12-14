@@ -129,6 +129,8 @@ class SuratProvider extends ChangeNotifier {
   /// selesai.
   int get jumlahMenunggu =>
       _semuaSurat.where((s) => s.status == 'Diproses').length;
+  int get jumlahSelesai =>
+      _semuaSurat.where((s) => s.status == 'Selesai').length;
 
   /// Daftar yang tampil: sudah disaring kata cari + filter, lalu
   /// diurutkan tanggal terbaru lebih dulu.
