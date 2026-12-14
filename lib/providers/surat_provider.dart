@@ -42,14 +42,30 @@ class SuratProvider extends ChangeNotifier {
   final SuratApiService _apiService;
   final SuratDatabase _database;
   final LampiranService _lampiranService;
+  final String? Function()? _pemilikUidProvider;
 
   SuratProvider({
     required SuratApiService apiService,
     required SuratDatabase database,
     required LampiranService lampiranService,
+    String? Function()? pemilikUidProvider,
   })  : _apiService = apiService,
         _database = database,
-        _lampiranService = lampiranService;
+        _lampiranService = lampiranService,
+        _pemilikUidProvider = pemilikUidProvider;
+
+  String? _pemilikTerakhir;
+
+  /// UID akun yang sedang login. Pada tes lama tanpa penyedia UID,
+  /// dipakai satu pemilik tetap agar perilaku lokal tetap bisa diuji.
+  String? get _pemilikUidAktif {
+    if (_pemilikUidProvider == null) return 'pengguna-lokal';
+    final uid = _pemilikUidProvider()?.trim() ?? '';
+    return uid.isEmpty ? null : uid;
+  }
+
+  bool _milikAkunAktif(Surat surat) =>
+      surat.lokal && surat.pemilikUid == _pemilikUidAktif;
 
   List<Surat> _suratPusat = [];
   List<Surat> _suratLokal = [];
@@ -176,11 +192,24 @@ class SuratProvider extends ChangeNotifier {
   /// mati: pesan gagal hanya menjadi keadaan gagal penuh bila tidak
   /// ada surat apa pun yang bisa ditampilkan.
   Future<void> muatSurat() async {
+    final pemilikUid = _pemilikUidAktif;
+    if (_pemilikTerakhir != pemilikUid) {
+      // Akun berganti: kosongkan surat lokal akun sebelumnya lebih dulu
+      // agar tidak sempat terlihat oleh akun yang baru login.
+      _suratLokal = [];
+      _terakhirDihapus = null;
+      _pemilikTerakhir = pemilikUid;
+    }
     _sedangMemuat = true;
     _pesanError = null;
     notifyListeners();
     try {
-      _suratLokal = await _database.ambilSemua();
+      if (pemilikUid == null) {
+        _suratLokal = [];
+      } else {
+        await _database.klaimSuratLama(pemilikUid);
+        _suratLokal = await _database.ambilMilik(pemilikUid);
+      }
     } catch (e) {
       _suratLokal = [];
     }
@@ -222,6 +251,12 @@ class SuratProvider extends ChangeNotifier {
   /// Melempar [FormatException] berbahasa Indonesia bila nomor surat
   /// duplikat, supaya formulir bisa menampilkan pesannya.
   Future<void> tambahSurat(Surat surat, File berkasLampiran) async {
+    final pemilikUid = _pemilikUidAktif;
+    if (pemilikUid == null) {
+      throw const FormatException(
+        'Silakan masuk dulu sebelum menambah surat.',
+      );
+    }
     if (nomorSudahDipakai(surat.nomorSurat)) {
       throw const FormatException(
           'Nomor surat ini sudah dipakai. Periksa lagi nomornya.');
@@ -234,7 +269,10 @@ class SuratProvider extends ChangeNotifier {
       surat.id,
       ekstensi,
     );
-    final tersimpan = surat.copyWith(lampiranUrl: alamat);
+    final tersimpan = surat.copyWith(
+      lampiranUrl: alamat,
+      pemilikUid: pemilikUid,
+    );
     await _database.tambah(tersimpan);
     _suratLokal = [tersimpan, ..._suratLokal];
     notifyListeners();
@@ -243,6 +281,11 @@ class SuratProvider extends ChangeNotifier {
   /// Mengubah surat lokal. Bila [berkasBaru] diisi, lampiran diganti
   /// dan file lama dihapus; bila kosong, lampiran lama tetap dipakai.
   Future<void> ubahSurat(Surat surat, {File? berkasBaru}) async {
+    if (!_milikAkunAktif(surat)) {
+      throw const FormatException(
+        'Surat ini bukan milik akun yang sedang login.',
+      );
+    }
     if (nomorSudahDipakai(surat.nomorSurat, kecualiId: surat.id)) {
       throw const FormatException(
           'Nomor surat ini sudah dipakai. Periksa lagi nomornya.');
@@ -271,6 +314,7 @@ class SuratProvider extends ChangeNotifier {
   /// hilang dari daftar dan database, tetapi file lampirannya baru
   /// dihapus setelah masa urungkan lewat.
   Future<void> hapusSuratLokal(Surat surat) async {
+    if (!_milikAkunAktif(surat)) return;
     await _database.hapus(surat.id);
     _suratLokal = _suratLokal.where((s) => s.id != surat.id).toList();
     _terakhirDihapus = surat;
@@ -280,7 +324,7 @@ class SuratProvider extends ChangeNotifier {
   /// Mengembalikan surat lokal yang baru dihapus (tombol Urungkan).
   Future<void> urungkanHapus() async {
     final surat = _terakhirDihapus;
-    if (surat == null) return;
+    if (surat == null || !_milikAkunAktif(surat)) return;
     await _database.tambah(surat);
     _suratLokal = [surat, ..._suratLokal];
     _terakhirDihapus = null;
@@ -292,7 +336,7 @@ class SuratProvider extends ChangeNotifier {
   /// "Surat dihapus" tertutup tanpa menekan Urungkan.
   Future<void> bersihkanLampiranHapus() async {
     final surat = _terakhirDihapus;
-    if (surat == null) return;
+    if (surat == null || !_milikAkunAktif(surat)) return;
     _terakhirDihapus = null;
     await _lampiranService.hapus(surat.lampiranUrl);
   }
@@ -301,7 +345,7 @@ class SuratProvider extends ChangeNotifier {
   /// Surat pusat tidak bisa diubah statusnya dari aplikasi.
   Future<void> ubahStatusSuratLokal(String id, String statusBaru) async {
     final surat = suratById(id);
-    if (surat == null || !surat.lokal) return;
+    if (surat == null || !_milikAkunAktif(surat)) return;
     final hasil = surat.copyWith(status: statusBaru);
     await _database.ubah(hasil);
     _suratLokal = [

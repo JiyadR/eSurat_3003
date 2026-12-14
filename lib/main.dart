@@ -47,6 +47,8 @@ class ESuratApp extends StatelessWidget {
             apiService: SuratApiService(),
             database: SqfliteSuratDatabase(),
             lampiranService: LampiranServiceHp(),
+            // Surat lokal diikat ke UID akun Firebase yang sedang login.
+            pemilikUidProvider: () => authService.penggunaSaatIni?.uid,
           ),
         ),
       ],

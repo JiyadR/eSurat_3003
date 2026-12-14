@@ -20,6 +20,7 @@ class Surat {
   final String lampiranTipe; // 'gambar' atau 'pdf'
   final String sumber; // 'API' atau 'Lokal'
   final String lampiranNama; // nama file asli, khusus surat lokal
+  final String pemilikUid; // UID Firebase pemilik surat lokal
 
   const Surat({
     required this.id,
@@ -37,6 +38,7 @@ class Surat {
     required this.lampiranTipe,
     this.sumber = 'API',
     this.lampiranNama = '',
+    this.pemilikUid = '',
   });
 
   /// True bila surat ini buatan sendiri (tersimpan di SQLite HP).
@@ -81,6 +83,7 @@ class Surat {
       lampiranTipe: map['lampiran_tipe'] as String? ?? 'gambar',
       sumber: 'Lokal',
       lampiranNama: map['lampiran_nama'] as String? ?? '',
+      pemilikUid: map['pemilik_uid'] as String? ?? '',
     );
   }
 
@@ -101,6 +104,7 @@ class Surat {
       'lampiran_url': lampiranUrl,
       'lampiran_tipe': lampiranTipe,
       'lampiran_nama': lampiranNama,
+      'pemilik_uid': pemilikUid,
     };
   }
 
@@ -120,6 +124,7 @@ class Surat {
     String? lampiranUrl,
     String? lampiranTipe,
     String? lampiranNama,
+    String? pemilikUid,
   }) {
     return Surat(
       id: id,
@@ -137,6 +142,7 @@ class Surat {
       lampiranTipe: lampiranTipe ?? this.lampiranTipe,
       sumber: sumber,
       lampiranNama: lampiranNama ?? this.lampiranNama,
+      pemilikUid: pemilikUid ?? this.pemilikUid,
     );
   }
 
