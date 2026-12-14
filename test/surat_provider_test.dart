@@ -68,7 +68,17 @@ class DatabasePuraPura implements SuratDatabase {
   final List<Surat> isi = [];
 
   @override
-  Future<List<Surat>> ambilSemua() async => List.of(isi);
+  Future<List<Surat>> ambilMilik(String pemilikUid) async =>
+      isi.where((s) => s.pemilikUid == pemilikUid).toList();
+
+  @override
+  Future<void> klaimSuratLama(String pemilikUid) async {
+    for (var i = 0; i < isi.length; i++) {
+      if (isi[i].pemilikUid.isEmpty) {
+        isi[i] = isi[i].copyWith(pemilikUid: pemilikUid);
+      }
+    }
+  }
 
   @override
   Future<void> tambah(Surat surat) async => isi.add(surat);
@@ -101,11 +111,13 @@ class LampiranPuraPura implements LampiranService {
 SuratProvider buatProvider({
   DatabasePuraPura? database,
   LampiranPuraPura? lampiran,
+  String? Function()? pemilikUidProvider,
 }) {
   return SuratProvider(
     apiService: ApiPuraPura(),
     database: database ?? DatabasePuraPura(),
     lampiranService: lampiran ?? LampiranPuraPura(),
+    pemilikUidProvider: pemilikUidProvider,
   );
 }
 
@@ -299,7 +311,10 @@ void main() {
 
     final hasil = suratLokalContoh(
       perihal: 'Surat keterangan kegiatan sekolah yang diperbarui',
-    ).copyWith(lampiranUrl: 'lampiran/LOC-1.jpg');
+    ).copyWith(
+      lampiranUrl: 'lampiran/LOC-1.jpg',
+      pemilikUid: 'pengguna-lokal',
+    );
     await provider.ubahSurat(hasil);
 
     expect(
@@ -319,5 +334,28 @@ void main() {
     expect(provider.suratById('LOC-1')!.status, 'Diproses');
     expect(database.isi.first.status, 'Diproses');
     expect(provider.jumlahMenunggu, 2); // 1 pusat + 1 lokal
+  });
+  test('surat lokal akun satu tidak terlihat oleh akun dua', () async {
+    final database = DatabasePuraPura();
+    var uidAktif = 'uid-akun-satu';
+    final provider = buatProvider(
+      database: database,
+      pemilikUidProvider: () => uidAktif,
+    );
+
+    await provider.muatSurat();
+    await provider.tambahSurat(suratLokalContoh(), File('foto.jpg'));
+    expect(provider.jumlahSaya, 1);
+    expect(database.isi.first.pemilikUid, 'uid-akun-satu');
+
+    uidAktif = 'uid-akun-dua';
+    await provider.muatSurat();
+    expect(provider.jumlahSaya, 0);
+    expect(provider.suratById('LOC-1'), isNull);
+
+    uidAktif = 'uid-akun-satu';
+    await provider.muatSurat();
+    expect(provider.jumlahSaya, 1);
+    expect(provider.suratById('LOC-1'), isNotNull);
   });
 }

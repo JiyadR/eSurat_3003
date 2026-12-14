@@ -19,7 +19,10 @@ class _ApiKosong extends SuratApiService {
 
 class _DatabaseKosong implements SuratDatabase {
   @override
-  Future<List<Surat>> ambilSemua() async => [];
+  Future<List<Surat>> ambilMilik(String pemilikUid) async => [];
+
+  @override
+  Future<void> klaimSuratLama(String pemilikUid) async {}
 
   @override
   Future<void> tambah(Surat surat) async {}
